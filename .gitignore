@@ -3,7 +3,7 @@ venv/
 env/
 .env
 
-pycache/
+__pycache__/
 *.pyc
 *.pyo
 *.pyd
@@ -25,6 +25,7 @@ Thumbs.db
 
 datasets/
 backend/datasets/
+!/download_test_assets.py
 *.mp4
 *.avi
 *.mov
