@@ -108,6 +108,7 @@ class SecurityRuleEngine:
     # ------------------------------------------------------------------
     def check_after_hours(
         self, 
+        
         tracked_objects: Dict[int, Dict[str, Any]], 
         start_hour: int = 22, 
         end_hour: int = 6

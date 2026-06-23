@@ -41,7 +41,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         # Importing inside the handle method prevents circular dependencies 
         # during Django's initial startup registration check!
-        from alerts.models import Alert
+        from alerts.models import Alert, Camera
 
         source_arg = options['source']
         model_arg = options['model']
@@ -69,13 +69,42 @@ class Command(BaseCommand):
             self.stdout.write(self.style.ERROR(f"[FATAL SETUP ERROR]: {e}"))
             sys.exit(1)
 
-        # Coordinates representing the front whiteboard zone in your laboratory_test.mp4 file
-        restricted_zone = [
-            (320, 50),   # Top-Left near board
-            (600, 50),   # Top-Right near window
-            (600, 300),  # Bottom-Right edge
-            (320, 300)   # Bottom-Left edge
-        ]
+        # ------------------------------------------------------------------
+        # DYNAMIC ENVIRONMENT RESOLUTION (Isolating the Restricted Zone)
+        # ------------------------------------------------------------------
+        source_str_lower = str(source).lower()
+
+        # 1. Check if the active video is your "Big Gate" restricted access dataset
+        if any(keyword in source_str_lower for keyword in ["gate", "unauthorized", "intrusion", "breach", "restricted"]):
+            self.stdout.write(self.style.WARNING("[!] Dynamic Rules Engine: 'Big Gate' Video Detected. Initializing Gate coordinates..."))
+            restricted_zone = [
+                (180, 100),   # Top-Left of gate
+                (460, 100),   # Top-Right of gate
+                (460, 460),   # Bottom-Right of gate
+                (180, 460)    # Bottom-Left of gate
+            ]
+            zone_label = "SECURE GATE ENTRANCE ZONE"
+            enable_restricted_rule = True
+
+        # 2. Check if the active video is your standard computer laboratory workspace video
+        elif any(keyword in source_str_lower for keyword in ["laboratory", "lab"]):
+            self.stdout.write(self.style.SUCCESS("[*] Dynamic Rules Engine: Lab Workspace Detected. Initializing classroom coordinates..."))
+            restricted_zone = [
+                (320, 50),   # Top-Left whiteboard podium
+                (600, 50),   # Top-Right
+                (600, 300),  # Bottom-Right
+                (320, 300)   # Bottom-Left
+            ]
+            zone_label = "LAB WHITEBOARD ZONE"
+            enable_restricted_rule = True
+
+        # 3. Disable restricted zone checking entirely for other videos (such as pure desk theft videos)
+        else:
+            self.stdout.write(self.style.NOTICE("[*] Dynamic Rules Engine: General Desk Workspace Detected. Deactivating restricted zone overlay."))
+            restricted_zone = []
+            zone_label = ""
+            enable_restricted_rule = False
+
 
         # Configure OpenCV resizable visual GUI window
         window_title = "University Facility Security System - Active Surveillance Engine"
@@ -100,7 +129,11 @@ class Command(BaseCommand):
 
                 # Step 3: Run Deterministic Security Rules Engine
                 loiter_alerts = rules_engine.check_loitering(tracked_objects, time_threshold_sec=8.0)
-                zone_alerts = rules_engine.check_restricted_entry(tracked_objects, restricted_polygon=restricted_zone)
+                # Conditionally run restricted zone calculations based on active dataset parameters
+                if enable_restricted_rule and len(restricted_zone) > 0:
+                    zone_alerts = rules_engine.check_restricted_entry(tracked_objects, restricted_polygon=restricted_zone)
+                else:
+                    zone_alerts = []
                 after_hours_alerts = rules_engine.check_after_hours(tracked_objects, start_hour=22, end_hour=6)
                 theft_alerts = rules_engine.check_object_removal(tracked_objects, disappearance_grace_period_sec=3.0)
 
@@ -128,8 +161,10 @@ class Command(BaseCommand):
 
                     if not alert_exists:
                         try:
-                            # Create and commit new alert log dynamically to SQLite
+                            default_camera = Camera.objects.first()
                             new_db_alert = Alert.objects.create(
+                                camera=default_camera,
+                                camera_name=(default_camera.name if default_camera else 'Unknown Camera'),
                                 alert_type=alert["type"],
                                 confidence_at_trigger=alert["confidence"],
                                 status="New",
@@ -147,14 +182,15 @@ class Command(BaseCommand):
                         f"⚠️  [{alert['type']}] (Severity: {alert['severity']}) - {alert['description']}"
                     ))
 
-                # Visual Rendering: Transparent red Restricted Area boundaries
-                pts = np.array(restricted_zone, np.int32).reshape((-1, 1, 2))
-                overlay = frame.copy()
-                cv2.fillPoly(overlay, [pts], (0, 0, 255))
-                cv2.addWeighted(overlay, 0.15, frame, 0.85, 0, frame) # Merges overlay smoothly
-                cv2.polylines(frame, [pts], isClosed=True, color=(0, 0, 255), thickness=2)
-                cv2.putText(frame, "RESTRICTED POD ZONE", (restricted_zone[0][0] + 5, restricted_zone[0][1] - 8),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 0, 255), 2)
+                # Visual Rendering: Transparent red Restricted Area boundaries (Only if rule is active!)
+                if enable_restricted_rule and len(restricted_zone) > 0:
+                    pts = np.array(restricted_zone, np.int32).reshape((-1, 1, 2))
+                    overlay = frame.copy()
+                    cv2.fillPoly(overlay, [pts], (0, 0, 255))
+                    cv2.addWeighted(overlay, 0.15, frame, 0.85, 0, frame) # Merges overlay smoothly
+                    cv2.polylines(frame, [pts], isClosed=True, color=(0, 0, 255), thickness=2)
+                    cv2.putText(frame, zone_label, (restricted_zone[0][0] + 5, restricted_zone[0][1] - 8),
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 0, 255), 2)
 
                 # Visual Rendering: Dynamic tracked targets & bounding boxes
                 rendered_count = 0

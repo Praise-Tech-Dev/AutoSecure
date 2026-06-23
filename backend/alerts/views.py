@@ -5,28 +5,218 @@ Declares high-performance endpoint routes mapping to your relational models.
 Supports listing all alerts, fetching detailed views, and triaging statuses.
 """
 
-from rest_framework import viewsets, status
+from django.core.files.uploadedfile import InMemoryUploadedFile
+from rest_framework import viewsets, status, filters
+from rest_framework.decorators import action, api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
-from rest_framework.decorators import action
-from .models import Alert
-from .serializers import AlertSerializer  # Fixed: Clean, single-dot relative import to avoid top-level package errors
+from django_filters.rest_framework import DjangoFilterBackend
+import django_filters
+from .models import Alert, Camera, DetectionLog, AlertScreenshot, UploadedVideo
+from .serializers import (
+    AlertSerializer,
+    CameraSerializer,
+    DetectionLogSerializer,
+    AlertScreenshotSerializer,
+    UploadedVideoSerializer,
+)
+
+
+class CameraViewSet(viewsets.ModelViewSet):
+    """
+    API endpoint for managing surveillance cameras.
+    
+    Supports CRUD operations on camera configurations:
+    - List all active/inactive cameras
+    - Retrieve specific camera details
+    - Register new camera feeds
+    - Update stream sources or active status
+    - Delete camera configurations
+    
+    Useful for frontend dashboard to display available camera feeds.
+    """
+    queryset = Camera.objects.all()
+    serializer_class = CameraSerializer
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter]
+    filterset_fields = ['is_active']
+    search_fields = ['name']
+
+
+class DetectionLogViewSet(viewsets.ReadOnlyModelViewSet):
+    """
+    Read-only API endpoint for high-frequency detection telemetry.
+    
+    Returns all detected object frames for analytical queries:
+    - Filter by camera, object class, confidence threshold
+    - Order by timestamp for temporal analysis
+    - Export detection patterns for thesis reporting (FR-3.3)
+    
+    **Note:** Data is automatically logged by run_perception.py.
+    Frontend can query this for performance analytics and trend analysis.
+    """
+    queryset = DetectionLog.objects.all().order_by('-timestamp')
+    serializer_class = DetectionLogSerializer
+    filter_backends = [DjangoFilterBackend, filters.OrderingFilter]
+    filterset_fields = ['camera', 'object_class']
+    ordering_fields = ['timestamp', 'confidence']
+
+
+class AlertScreenshotViewSet(viewsets.ReadOnlyModelViewSet):
+    """
+    Read-only API endpoint for alert screenshot artifacts.
+    
+    Provides explainability for security events:
+    - Retrieve frame captures from alert moments
+    - Link images to alert evaluations
+    - Support evidence-based triaging (FR-6.1)
+    
+    **Note:** Screenshots are auto-captured when run_perception.py
+    detects a breach and saves the Alert.
+    """
+    queryset = AlertScreenshot.objects.all()
+    serializer_class = AlertScreenshotSerializer
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ['alert']
+
+
+class AlertFilter(django_filters.FilterSet):
+    camera_id = django_filters.NumberFilter(field_name='camera__id', lookup_expr='exact')
+
+    class Meta:
+        model = Alert
+        fields = ['status', 'alert_type', 'camera_id']
+
 
 class AlertViewSet(viewsets.ModelViewSet):
     """
-    Exposes full REST interface capabilities (GET, POST, PATCH, DELETE) for Alerts.
-    Includes built-in query handling optimizations out of the box.
+    Full-featured API endpoint for security alert management.
+    
+    **GET** - Retrieve alerts:
+      - List all alerts (paginated)
+      - Filter by status, camera, alert_type
+      - Search by notes or evaluation tags
+      - Order by timestamp, confidence
+    
+    **POST** - Create new alerts:
+      - Manual alert creation for system testing
+      - Automatically created by run_perception.py on rule breach
+    
+    **PATCH/PUT** - Update alert triage:
+      - Change status (New → Under Review → Resolved)
+      - Add evaluation tags (Valid Threat, False Alarm, etc.)
+      - Add security personnel notes
+    
+    **DELETE** - Remove alerts (use sparingly for audit trail)
+    
+    **Custom Actions:**
+    - POST /alerts/reset/ — Clear all alerts (testing only)
+    - GET /alerts/{id}/screenshot/ — Retrieve linked screenshot metadata
+    
+    Real-time sync with frontend dashboard for incident response.
     """
-    queryset = Alert.objects.all()
+    queryset = Alert.objects.all().order_by('-timestamp')
     serializer_class = AlertSerializer
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_class = AlertFilter
+    search_fields = ['notes', 'actor_class']
+    ordering_fields = ['timestamp', 'confidence_at_trigger']
 
     @action(detail=False, methods=['POST'], url_path='reset')
     def reset_database(self, request):
         """
-        Clears all recorded alerts out of sqlite storage database cleanly.
-        Allows instant visual resetting during live evaluation testing.
+        Clears all recorded alerts from the database cleanly.
+        **WARNING:** Use only for development/testing. This is destructive.
+        Allows instant visual reset during integration testing.
         """
         Alert.objects.all().delete()
         return Response(
             {"status": "Alert tables successfully flushed."}, 
             status=status.HTTP_200_OK
+        )
+    
+    @action(detail=True, methods=['GET'], url_path='screenshot')
+    def get_screenshot(self, request, pk=None):
+        """
+        Retrieve screenshot metadata linked to a specific alert.
+        Returns image_path and captured_at timestamp.
+        """
+        alert = self.get_object()
+        try:
+            screenshot = alert.screenshot
+            serializer = AlertScreenshotSerializer(screenshot)
+            return Response(serializer.data)
+        except AlertScreenshot.DoesNotExist:
+            return Response(
+                {"detail": "No screenshot captured for this alert."},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def upload_video(request):
+    video_file = request.FILES.get('video_file')
+    if not video_file:
+        return Response(
+            {'detail': 'video_file is required.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    uploaded_video = UploadedVideo.objects.create(
+        file=video_file,
+        file_name=video_file.name,
+        status='Ready for processing',
+    )
+
+    return Response(
+        {
+            'file_id': uploaded_video.id,
+            'file_name': uploaded_video.file_name,
+            'status': uploaded_video.status,
+        },
+        status=210,
+    )
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def start_camera(request):
+    camera_id = request.data.get('camera_id')
+    if not camera_id:
+        return Response(
+            {'detail': 'camera_id is required.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    try:
+        camera = Camera.objects.get(id=camera_id)
+        camera.is_active = True
+        camera.save()
+        return Response({'status': 'Stream state changed successfully'})
+    except Camera.DoesNotExist:
+        return Response(
+            {'detail': 'Camera not found.'},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def stop_camera(request):
+    camera_id = request.data.get('camera_id')
+    if not camera_id:
+        return Response(
+            {'detail': 'camera_id is required.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    try:
+        camera = Camera.objects.get(id=camera_id)
+        camera.is_active = False
+        camera.save()
+        return Response({'status': 'Stream state changed successfully'})
+    except Camera.DoesNotExist:
+        return Response(
+            {'detail': 'Camera not found.'},
+            status=status.HTTP_404_NOT_FOUND,
         )
