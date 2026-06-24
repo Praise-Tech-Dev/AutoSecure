@@ -63,6 +63,21 @@ class UploadedVideoSerializer(serializers.ModelSerializer):
         model = UploadedVideo
         fields = ['id', 'file_name', 'status', 'uploaded_at']
         read_only_fields = ['id', 'status', 'uploaded_at']
+class VideoUploadRequestSerializer(serializers.Serializer):
+    """
+    Declares the multipart/form-data payload schema for uploads.
+    """
+    video_file = serializers.FileField(
+        help_text="The MP4 or AVI video file to upload for system perception processing."
+    )
+
+class CameraControlRequestSerializer(serializers.Serializer):
+    """
+    Declares the JSON payload schema for starting/stopping camera feeds.
+    """
+    camera_id = serializers.IntegerField(
+        help_text="The ID of the target Camera model instance to control."
+    )
 
 
 class AlertSerializer(serializers.ModelSerializer):

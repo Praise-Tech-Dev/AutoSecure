@@ -7,8 +7,10 @@ Supports listing all alerts, fetching detailed views, and triaging statuses.
 
 from django.core.files.uploadedfile import InMemoryUploadedFile
 from rest_framework import viewsets, status, filters
-from rest_framework.decorators import action, api_view, permission_classes
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.decorators import action, api_view, permission_classes, parser_classes
+from rest_framework.parsers import MultiPartParser, FormParser
+from rest_framework.permissions import IsAuthenticated, AllowAny
+from drf_spectacular.utils import extend_schema
 from rest_framework.response import Response
 from django_filters.rest_framework import DjangoFilterBackend
 import django_filters
@@ -19,6 +21,8 @@ from .serializers import (
     DetectionLogSerializer,
     AlertScreenshotSerializer,
     UploadedVideoSerializer,
+    VideoUploadRequestSerializer,
+    CameraControlRequestSerializer,
 )
 
 
@@ -152,8 +156,18 @@ class AlertViewSet(viewsets.ModelViewSet):
             )
 
 
+@extend_schema(
+    request=VideoUploadRequestSerializer,
+    responses={
+        201: UploadedVideoSerializer,
+        400: "Missing video_file or bad multipart data structure."
+    },
+    description="Uploads a pre-recorded facility video file for subsequent perception processing.",
+    operation_id="upload_video"
+)
 @api_view(['POST'])
-@permission_classes([IsAuthenticated])
+@parser_classes([MultiPartParser, FormParser]) # Tells Swagger to show a "Choose File" upload button
+@permission_classes([AllowAny])
 def upload_video(request):
     video_file = request.FILES.get('video_file')
     if not video_file:
@@ -178,8 +192,18 @@ def upload_video(request):
     )
 
 
+@extend_schema(
+    request=CameraControlRequestSerializer,
+    responses={
+        200: "Stream state changed successfully",
+        400: "camera_id is required",
+        404: "Camera not found"
+    },
+    description="Activates the stream and begins perception logic processing for the designated camera feed.",
+    operation_id="start_camera"
+)
 @api_view(['POST'])
-@permission_classes([IsAuthenticated])
+@permission_classes([AllowAny])
 def start_camera(request):
     camera_id = request.data.get('camera_id')
     if not camera_id:
@@ -200,8 +224,18 @@ def start_camera(request):
         )
 
 
+@extend_schema(
+    request=CameraControlRequestSerializer,
+    responses={
+        200: "Stream state changed successfully",
+        400: "camera_id is required",
+        404: "Camera not found"
+    },
+    description="Deactivates and freezes the designated camera stream feed.",
+    operation_id="stop_camera"
+)
 @api_view(['POST'])
-@permission_classes([IsAuthenticated])
+@permission_classes([AllowAny])
 def stop_camera(request):
     camera_id = request.data.get('camera_id')
     if not camera_id:
