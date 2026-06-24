@@ -28,8 +28,10 @@ urlpatterns = [
     # - /api/detections/ (GET, filtering)
     # - /api/screenshots/ (GET)
     # - /api/alerts/ (GET, POST, PATCH, DELETE)
+    # - /api/upload-video/ (POST, multipart/form-data)
     # - /api/docs/ (Swagger UI documentation)
     # - /api/redoc/ (ReDoc documentation)
     # - /api/schema/ (OpenAPI JSON schema)
     path('api/', include(router.urls)),
+    path('api/upload-video/', upload_video, name='upload-video'),
 ]
