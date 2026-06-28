@@ -6,7 +6,6 @@ from alerts.models import (
     Alert,
 )
 
-from detection.yolo_detector import YOLODetector
 from detection.tracker import StatefulTracker
 from detection.rules import SecurityRuleEngine
 
@@ -17,6 +16,8 @@ from detection.telemetry_integration import (
 
 
 def generate_live_stream(camera):
+    from detection.yolo_detector import YOLODetector
+
     detector = YOLODetector(
         model_weight="yolov8s.pt",
         conf_threshold=0.45,

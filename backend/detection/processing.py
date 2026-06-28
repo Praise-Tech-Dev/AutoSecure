@@ -8,7 +8,6 @@ from alerts.models import (
     Alert,
 )
 
-from detection.yolo_detector import YOLODetector
 from detection.tracker import StatefulTracker
 from detection.rules import SecurityRuleEngine
 
@@ -18,6 +17,7 @@ from detection.telemetry_integration import (
 )
 
 def process_uploaded_video(video_path):
+    from detection.yolo_detector import YOLODetector
 
     detector = YOLODetector(
     model_weight="yolov8s.pt",

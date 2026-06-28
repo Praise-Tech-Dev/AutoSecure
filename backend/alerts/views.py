@@ -27,10 +27,8 @@ from .serializers import (
     CameraControlRequestSerializer,
     ProcessVideoResponseSerializer,
 )
-from detection.processing import process_uploaded_video
 
 from django.http import StreamingHttpResponse
-from detection.live_stream import generate_live_stream
 from alerts.models import Camera
 
 class CameraViewSet(viewsets.ModelViewSet):
@@ -186,6 +184,8 @@ class AlertViewSet(viewsets.ModelViewSet):
 @parser_classes([MultiPartParser, FormParser]) # Tells Swagger to show a "Choose File" upload button
 @permission_classes([AllowAny])
 def upload_video(request):
+    from detection.processing import process_uploaded_video
+
     video_file = request.FILES.get('video_file')
     if not video_file:
         return Response(
@@ -295,6 +295,7 @@ def stop_camera(request):
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def process_video(request, video_id):
+    from detection.processing import process_uploaded_video
     try:
         video = UploadedVideo.objects.get(id=video_id)
     except UploadedVideo.DoesNotExist:
@@ -331,6 +332,8 @@ def live_stream(request, camera_id):
         camera_id: ID of the camera to stream
 
     """
+    from detection.live_stream import generate_live_stream
+
     camera = Camera.objects.get(id=camera_id)
 
     return StreamingHttpResponse(
