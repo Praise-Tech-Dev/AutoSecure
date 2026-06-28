@@ -235,7 +235,7 @@ def upload_video(request):
 @permission_classes([AllowAny])
 def start_camera(request):
     camera_id = request.data.get('camera_id')
-    if not camera_id:
+    if camera_id is None:
         return Response(
             {'detail': 'camera_id is required.'},
             status=status.HTTP_400_BAD_REQUEST,

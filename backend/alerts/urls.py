@@ -39,4 +39,7 @@ urlpatterns = [
     path('api/upload-video/', upload_video, name='upload-video'),
     path('api/process-video/<int:video_id>/', process_video, name='process-video'),
     path("api/live-stream/<int:camera_id>/", live_stream, name="live-stream"),
+
+    path("api/start-camera/", start_camera, name="start-camera"),
+    path("api/stop-camera/", stop_camera, name="stop-camera"),
 ]

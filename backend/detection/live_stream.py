@@ -38,10 +38,14 @@ def generate_live_stream(camera):
     
     while True:
 
-        ret, frame = cap.read()
+        camera.refresh_from_db()
 
+        if not camera.is_active:
+            break
+        
         if not ret:
             break
+        ret, frame = cap.read()
 
         detections = detector.detect_frame(frame)
 
