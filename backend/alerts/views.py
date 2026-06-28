@@ -5,12 +5,14 @@ Declares high-performance endpoint routes mapping to your relational models.
 Supports listing all alerts, fetching detailed views, and triaging statuses.
 """
 
-from django.core.files.uploadedfile import InMemoryUploadedFile
+# from django.core.files.uploadedfile import InMemoryUploadedFile
 from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action, api_view, permission_classes, parser_classes
 from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from drf_spectacular.utils import extend_schema
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter
 from rest_framework.response import Response
 from django_filters.rest_framework import DjangoFilterBackend
 import django_filters
@@ -23,8 +25,13 @@ from .serializers import (
     UploadedVideoSerializer,
     VideoUploadRequestSerializer,
     CameraControlRequestSerializer,
+    ProcessVideoResponseSerializer,
 )
+from detection.processing import process_uploaded_video
 
+from django.http import StreamingHttpResponse
+from detection.live_stream import generate_live_stream
+from alerts.models import Camera
 
 class CameraViewSet(viewsets.ModelViewSet):
     """
@@ -41,6 +48,12 @@ class CameraViewSet(viewsets.ModelViewSet):
     """
     queryset = Camera.objects.all()
     serializer_class = CameraSerializer
+
+    def list(self, request, *args, **kwargs):
+        print(Camera.objects.values())
+        return super().list(request, *args, **kwargs)
+    # queryset = Camera.objects.all()
+    # serializer_class = CameraSerializer
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     filterset_fields = ['is_active']
     search_fields = ['name']
@@ -157,7 +170,11 @@ class AlertViewSet(viewsets.ModelViewSet):
 
 
 @extend_schema(
+    # request={
+    #     'multipart/form-data': VideoUploadRequestSerializer
+    # },
     request=VideoUploadRequestSerializer,
+
     responses={
         201: UploadedVideoSerializer,
         400: "Missing video_file or bad multipart data structure."
@@ -176,6 +193,18 @@ def upload_video(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
+    # Enforce a strict 5MB size limit (5 * 1024 * 1024 bytes)
+    max_size_bytes = 5 * 1024 * 1024
+    if video_file.size > max_size_bytes:
+        current_size_mb = video_file.size / (1024 * 1024)
+        return Response(
+            {
+                'detail': f'File exceeds maximum allowed upload size limit of 5.00MB. '
+                          f'(Your file size: {current_size_mb:.2f}MB).'
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    
     uploaded_video = UploadedVideo.objects.create(
         file=video_file,
         file_name=video_file.name,
@@ -188,7 +217,7 @@ def upload_video(request):
             'file_name': uploaded_video.file_name,
             'status': uploaded_video.status,
         },
-        status=210,
+        status=status.HTTP_201_CREATED,
     )
 
 
@@ -254,3 +283,57 @@ def stop_camera(request):
             {'detail': 'Camera not found.'},
             status=status.HTTP_404_NOT_FOUND,
         )
+    
+
+@extend_schema(
+    responses={
+        200: ProcessVideoResponseSerializer
+    },
+    description="Processes an uploaded video and runs object detection and security rule evaluation.",
+    operation_id="process_video"
+)
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def process_video(request, video_id):
+    try:
+        video = UploadedVideo.objects.get(id=video_id)
+    except UploadedVideo.DoesNotExist:
+        return Response(
+            {"detail": "Video not found"},
+            status=404
+        )
+
+    result = process_uploaded_video(video.file.path)
+
+    return Response({
+        "status": "completed",
+        "video_id": video.id,
+        **result
+    })
+
+
+@extend_schema(
+    responses={
+        200: OpenApiTypes.BINARY,
+    },
+    description="""
+Streams a live MJPEG video feed with real-time object detection and security alert overlays.
+""",
+)
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def live_stream(request, camera_id):
+    """
+    Streams live video feed from the specified camera.
+    
+    Args:
+        request: Django HTTP request object
+        camera_id: ID of the camera to stream
+
+    """
+    camera = Camera.objects.get(id=camera_id)
+
+    return StreamingHttpResponse(
+        generate_live_stream(camera),
+        content_type="multipart/x-mixed-replace; boundary=frame",
+    )

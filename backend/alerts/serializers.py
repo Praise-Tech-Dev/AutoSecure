@@ -68,7 +68,8 @@ class VideoUploadRequestSerializer(serializers.Serializer):
     Declares the multipart/form-data payload schema for uploads.
     """
     video_file = serializers.FileField(
-        help_text="The MP4 or AVI video file to upload for system perception processing."
+        help_text="The MP4 or AVI video file to upload for system perception processing.",
+        use_url=False
     )
 
 class CameraControlRequestSerializer(serializers.Serializer):
@@ -79,6 +80,11 @@ class CameraControlRequestSerializer(serializers.Serializer):
         help_text="The ID of the target Camera model instance to control."
     )
 
+class ProcessVideoResponseSerializer(serializers.Serializer):
+    status = serializers.CharField()
+    video_id = serializers.IntegerField()
+    detections = serializers.IntegerField()
+    alerts = serializers.IntegerField()
 
 class AlertSerializer(serializers.ModelSerializer):
     """
@@ -129,3 +135,5 @@ class AlertSerializer(serializers.ModelSerializer):
             return json.loads(obj.bbox_trigger)
         except Exception:
             return []
+        
+

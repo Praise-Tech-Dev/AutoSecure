@@ -115,6 +115,8 @@ class UploadedVideo(models.Model):
     file_name = models.CharField(max_length=255)
     status = models.CharField(max_length=50, default='Ready for processing')
     uploaded_at = models.DateTimeField(auto_now_add=True)
+    processed_at = models.DateTimeField(null=True, blank=True)
+    processing_summary = models.TextField(blank=True, default='')
 
     def __str__(self):
         return f"{self.file_name} ({self.status})"

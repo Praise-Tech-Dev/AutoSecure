@@ -178,4 +178,8 @@ SPECTACULAR_SETTINGS = {
     'LICENSE': {
         'name': 'MIT',
     },
+    'COMPONENT_SPLIT_REQUEST': True,
 }
+
+MEDIA_URL = '/media/'
+MEDIA_ROOT = BASE_DIR / 'media'

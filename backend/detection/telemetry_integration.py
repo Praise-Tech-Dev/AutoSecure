@@ -18,7 +18,7 @@ from datetime import datetime
 from alerts.models import DetectionLog, AlertScreenshot, Alert, Camera
 
 
-def log_detection_frame(camera_id: int, tracked_objects: dict) -> None:
+def log_detection_frame(camera, tracked_objects: dict) -> None:
     """
     Log every detected object frame to DetectionLog.
     Satisfies FR-3.3 (high-frequency telemetry for thesis analytics).
@@ -27,11 +27,11 @@ def log_detection_frame(camera_id: int, tracked_objects: dict) -> None:
         camera_id: Camera primary key (e.g., 1 for 'Main Lab Server Pod')
         tracked_objects: Dict mapping object_id → {bbox, class, confidence, ...}
     """
-    try:
-        active_camera = Camera.objects.get(id=camera_id)
-    except Camera.DoesNotExist:
-        print(f"[ERROR] Camera {camera_id} not found in database")
-        return
+    # try:
+    #     active_camera = Camera.objects.get(id=camera_id)
+    # except Camera.DoesNotExist:
+    #     print(f"[ERROR] Camera {camera_id} not found in database")
+    #     return
     
     for obj_id, obj_info in tracked_objects.items():
         bbox = obj_info.get("bbox", [])  # [x_min, y_min, x_max, y_max]
@@ -40,12 +40,12 @@ def log_detection_frame(camera_id: int, tracked_objects: dict) -> None:
         
         # Create high-frequency detection log
         DetectionLog.objects.create(
-            camera=active_camera,
+            camera=camera,
             object_class=class_label,
             confidence=float(confidence),
             bbox_coordinates=json.dumps(bbox)
         )
-        print(f"[DetectionLog] {class_label} @ {camera_id} (conf={confidence:.2f})")
+        print(f"[DetectionLog] {class_label} @ {camera.name} (conf={confidence:.2f})")
 
 
 def capture_alert_screenshot(
