@@ -15,13 +15,24 @@ from detection.telemetry_integration import (
 )
 
 
-def generate_live_stream(camera):
-    from detection.yolo_detector import YOLODetector
+_detector = None
 
-    detector = YOLODetector(
-        model_weight="yolov8s.pt",
-        conf_threshold=0.45,
-    )
+def get_detector():
+    global _detector
+
+    if _detector is None:
+        from detection.yolo_detector import YOLODetector
+
+        _detector = YOLODetector(
+            model_weight="yolov8s.pt",
+            conf_threshold=0.45,
+        )
+
+    return _detector
+
+
+def generate_live_stream(camera):
+    detector = get_detector()
 
     tracker = StatefulTracker()
     rules_engine = SecurityRuleEngine()
@@ -43,9 +54,10 @@ def generate_live_stream(camera):
         if not camera.is_active:
             break
         
+        ret, frame = cap.read()
+
         if not ret:
             break
-        ret, frame = cap.read()
 
         detections = detector.detect_frame(frame)
 

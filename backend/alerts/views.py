@@ -10,6 +10,7 @@ from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action, api_view, permission_classes, parser_classes
 from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.permissions import IsAuthenticated, AllowAny
+from rest_framework.pagination import PageNumberPagination
 from drf_spectacular.utils import extend_schema
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter
@@ -57,6 +58,11 @@ class CameraViewSet(viewsets.ModelViewSet):
     search_fields = ['name']
 
 
+class DetectionPagination(PageNumberPagination):
+    page_size = 100
+    page_size_query_param = "page_size"
+    max_page_size = 500
+
 class DetectionLogViewSet(viewsets.ReadOnlyModelViewSet):
     """
     Read-only API endpoint for high-frequency detection telemetry.
@@ -71,6 +77,7 @@ class DetectionLogViewSet(viewsets.ReadOnlyModelViewSet):
     """
     queryset = DetectionLog.objects.all().order_by('-timestamp')
     serializer_class = DetectionLogSerializer
+    pagination_class = DetectionPagination
     filter_backends = [DjangoFilterBackend, filters.OrderingFilter]
     filterset_fields = ['camera', 'object_class']
     ordering_fields = ['timestamp', 'confidence']
