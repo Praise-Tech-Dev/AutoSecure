@@ -13,38 +13,50 @@ import json
 import os
 import cv2
 from datetime import datetime
+from typing import Optional, Set
 
 # Django ORM imports (ensure Django is setup before using)
 from alerts.models import DetectionLog, AlertScreenshot, Alert, Camera
 
 
-def log_detection_frame(camera, tracked_objects: dict) -> None:
+def log_detection_frame(
+    camera,
+    tracked_objects: dict,
+    session_key: Optional[str] = None,
+    seen_object_ids: Optional[Set[int]] = None,
+) -> None:
     """
-    Log every detected object frame to DetectionLog.
-    Satisfies FR-3.3 (high-frequency telemetry for thesis analytics).
-    
+    Log tracked objects to DetectionLog without duplicating the same object
+    within the same processing session.
+
     Args:
-        camera_id: Camera primary key (e.g., 1 for 'Main Lab Server Pod')
+        camera: Camera instance associated with the stream/video.
         tracked_objects: Dict mapping object_id → {bbox, class, confidence, ...}
+        session_key: Optional identifier for the current processing session/video.
+        seen_object_ids: Optional set used to remember objects already logged.
     """
-    # try:
-    #     active_camera = Camera.objects.get(id=camera_id)
-    # except Camera.DoesNotExist:
-    #     print(f"[ERROR] Camera {camera_id} not found in database")
-    #     return
-    
+    if seen_object_ids is None:
+        seen_object_ids = set()
+
     for obj_id, obj_info in tracked_objects.items():
         bbox = obj_info.get("bbox", [])  # [x_min, y_min, x_max, y_max]
         class_label = obj_info.get("class", "unknown")
         confidence = obj_info.get("confidence", 0.0)
-        
-        # Create high-frequency detection log
-        DetectionLog.objects.create(
-            camera=camera,
-            object_class=class_label,
-            confidence=float(confidence),
-            bbox_coordinates=json.dumps(bbox)
-        )
+
+        # Always emit a log trace for the tracked object, but only persist
+        # the first occurrence of the object within the same session.
+        should_persist = not (session_key and obj_id in seen_object_ids)
+
+        if should_persist:
+            DetectionLog.objects.create(
+                camera=camera,
+                object_class=class_label,
+                confidence=float(confidence),
+                bbox_coordinates=json.dumps(bbox)
+            )
+            if session_key:
+                seen_object_ids.add(obj_id)
+
         print(f"[DetectionLog] {class_label} @ {camera.name} (conf={confidence:.2f})")
 
 

@@ -19,6 +19,7 @@ from detection.yolo_detector import YOLODetector
 from detection.tracker import StatefulTracker
 from detection.video_processor import ThreadedVideoProcessor
 from detection.rules import SecurityRuleEngine
+from incidents.services.incident_analyser import IncidentAnalysisEngine
 
 
 class Command(BaseCommand):
@@ -171,9 +172,14 @@ class Command(BaseCommand):
                                 actor_class=actor_class,
                                 bbox_trigger=json.dumps(alert["bbox"])
                             )
-                            self.stdout.write(self.style.SUCCESS(
-                                f"💾 [DATABASE COMMITTED]: Saved {alert['type']} to Alerts Table (UUID: {new_db_alert.id})"
-                            ))
+
+                            try:
+                                incident = IncidentAnalysisEngine.process_new_alert(new_db_alert)
+                                self.stdout.write(self.style.SUCCESS(
+                                    f"💾 [DATABASE COMMITTED]: Saved {alert['type']} to Alerts Table and linked to incident {incident.id}"
+                                ))
+                            except Exception as incident_err:
+                                self.stdout.write(self.style.ERROR(f"[INCIDENT CREATION FAILED]: {incident_err}"))
                         except Exception as db_err:
                             self.stdout.write(self.style.ERROR(f"[DB WRITE FAILED]: {db_err}"))
 

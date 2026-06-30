@@ -15,6 +15,7 @@ from detection.telemetry_integration import (
     log_detection_frame,
     capture_alert_screenshot,
 )
+from incidents.services.incident_analyser import IncidentAnalysisEngine
 
 def process_uploaded_video(video_path):
     from detection.yolo_detector import YOLODetector
@@ -73,6 +74,8 @@ def process_uploaded_video(video_path):
     print(f"Processing uploaded video: {os.path.basename(video_path)}")
 
     alert_count = 0
+    seen_object_ids = set()
+    session_key = os.path.splitext(os.path.basename(video_path))[0]
 
     while True:
         ret, frame = cap.read()
@@ -93,6 +96,8 @@ def process_uploaded_video(video_path):
             log_detection_frame(
                 camera,
                 tracked_objects,
+                session_key=session_key,
+                seen_object_ids=seen_object_ids,
             )
 
         for obj_id, obj_info in tracked_objects.items():
@@ -177,6 +182,11 @@ def process_uploaded_video(video_path):
                     actor_class=actor_class,
                     bbox_trigger=json.dumps(alert["bbox"]),
                 )
+
+                try:
+                    IncidentAnalysisEngine.process_new_alert(db_alert)
+                except Exception as incident_error:
+                    print(f"Incident creation failed for alert {db_alert.id}: {incident_error}")
 
                 capture_alert_screenshot(
                     str(db_alert.id),

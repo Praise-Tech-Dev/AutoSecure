@@ -1,5 +1,8 @@
 import cv2
 import json
+import os
+import time
+
 
 from alerts.models import (
     Camera,
@@ -32,24 +35,41 @@ def get_detector():
 
 
 def generate_live_stream(camera):
+    
     detector = get_detector()
 
     tracker = StatefulTracker()
     rules_engine = SecurityRuleEngine()
 
     source = camera.stream_source
-
+    # to remove later
+    print("Current working directory:", os.getcwd())
+    print("Configured source:", source)
+    print("Absolute source:", os.path.abspath(source))
     if source.isdigit():
         source = int(source)
+    else:
+        source = os.path.abspath(source)
+
+    print(source)
 
     cap = cv2.VideoCapture(source)
 
     if not cap.isOpened():
         raise Exception("Cannot open camera stream.")
     
+    seen_object_ids = set()
+    session_key = f"live-{camera.id}"
+
+    frame_count = 0
+
+    tracked_objects = {}
+    active_alerts = {}
+
     while True:
 
-        camera.refresh_from_db()
+        if frame_count % 30 == 0:
+            camera.refresh_from_db()
 
         if not camera.is_active:
             break
@@ -58,15 +78,28 @@ def generate_live_stream(camera):
 
         if not ret:
             break
+        
+        frame_count += 1
+        frame = cv2.resize(frame, (640, 480))
 
-        detections = detector.detect_frame(frame)
+        
 
-        tracked_objects = tracker.update(detections)
+        
 
-        log_detection_frame(
-            camera,
-            tracked_objects,
-        )
+        if frame_count % 5 == 0:
+            detections = detector.detect_frame(frame)
+
+            tracked_objects = tracker.update(detections)
+        
+        
+
+        if frame_count % 10 == 0:
+            log_detection_frame(
+                camera,
+                tracked_objects,
+                session_key=session_key,
+                seen_object_ids=seen_object_ids,
+            )
 
         for obj_id, obj_info in tracked_objects.items():
 
@@ -123,7 +156,7 @@ def generate_live_stream(camera):
 
             actor_class = "person"
 
-            description = alert["description"].lower()
+            description = alert.get("description", "").lower()
 
             if "laptop" in description:
                 actor_class = "laptop"
@@ -134,13 +167,17 @@ def generate_live_stream(camera):
             elif "cell phone" in description:
                 actor_class = "cell phone"
 
-            exists = Alert.objects.filter(
-                alert_type=alert["type"],
-                status="New",
-                actor_class=actor_class,
-            ).exists()
+            alert_key = (
+                alert["type"],
+                actor_class,
+            )
 
-            if not exists:
+            current_time = time.time()
+
+            if (
+                alert_key not in active_alerts
+                or current_time - active_alerts[alert_key] > 30
+            ):
 
                 db_alert = Alert.objects.create(
                     camera=camera,
@@ -157,6 +194,8 @@ def generate_live_stream(camera):
                     frame,
                 )
 
+                active_alerts[alert_key] = current_time
+
             severity = alert.get(
                 "severity",
                 "INFO",
@@ -171,12 +210,14 @@ def generate_live_stream(camera):
                 (0,0,255),
                 2,
             )
+        
 
             y += 30
 
         _, buffer = cv2.imencode(
             ".jpg",
             frame,
+            [cv2.IMWRITE_JPEG_QUALITY, 70],
         )
 
         frame_bytes = buffer.tobytes()
@@ -187,5 +228,5 @@ def generate_live_stream(camera):
             + frame_bytes
             + b"\r\n"
         )
-
+    
     cap.release()
