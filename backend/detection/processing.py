@@ -21,7 +21,7 @@ def process_uploaded_video(video_path):
     from detection.yolo_detector import YOLODetector
 
     detector = YOLODetector(
-    model_weight="yolov8s.pt",
+    model_weight="yolov8n.pt",
     conf_threshold=0.45
 )
 

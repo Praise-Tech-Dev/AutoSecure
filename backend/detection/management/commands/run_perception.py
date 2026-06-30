@@ -35,8 +35,8 @@ class Command(BaseCommand):
         parser.add_argument(
             '--model',
             type=str,
-            default='yolov8s.pt',
-            help='YOLO Weight selection. Change to "yolov8s.pt" or "yolov8m.pt" for improved accuracy.'
+            default='yolov8n.pt',
+            help='YOLO Weight selection. Change to "yolov8n.pt" or "yolov8m.pt" for improved accuracy.'
         )
 
     def handle(self, *args, **options):

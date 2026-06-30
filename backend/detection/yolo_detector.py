@@ -64,7 +64,7 @@ class YOLODetector:
 
     def __init__(
         self,
-        model_weight: str = "yolov8s.pt",   # 's' (small) not 'n' (nano)
+        model_weight: str = "yolov8n.pt",   # 's' (small) not 'n' (nano)
         conf_threshold: float = 0.30,        # Global floor; per-class gates applied after
     ):
         self.global_conf_floor = conf_threshold
@@ -82,8 +82,8 @@ class YOLODetector:
             self.model = YOLO(model_weight)
             self.model.to(self.device)
         except Exception as e:
-            print(f"[YOLODetector] Weight load failed ({e}), falling back to yolov8s.pt on CPU.")
-            self.model = YOLO("yolov8s.pt")
+            print(f"[YOLODetector] Weight load failed ({e}), falling back to yolov8n.pt on CPU.")
+            self.model = YOLO("yolov8n.pt")
             self.model.to("cpu")
             self.device = "cpu"
 

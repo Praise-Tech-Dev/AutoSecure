@@ -1,4 +1,30 @@
 import cv2
+import time
+
+from detection.frame_buffer import latest_frames, frame_lock
+
+
+def generate_live_stream(camera):
+
+    while True:
+
+        with frame_lock:
+            frame = latest_frames.get(camera.id)
+
+        if frame is None:
+            time.sleep(0.05)
+            continue
+
+        _, buffer = cv2.imencode(".jpg", frame)
+
+        yield (
+            b"--frame\r\n"
+            b"Content-Type: image/jpeg\r\n\r\n"
+            + buffer.tobytes()
+            + b"\r\n"
+        )
+
+import cv2
 import json
 import os
 import time
@@ -17,6 +43,11 @@ from detection.telemetry_integration import (
     capture_alert_screenshot,
 )
 
+from asgiref.sync import async_to_sync
+
+from channels.layers import get_channel_layer
+
+channel_layer = get_channel_layer()
 
 _detector = None
 
@@ -27,7 +58,7 @@ def get_detector():
         from detection.yolo_detector import YOLODetector
 
         _detector = YOLODetector(
-            model_weight="yolov8s.pt",
+            model_weight="yolov8n.pt",
             conf_threshold=0.45,
         )
 
@@ -86,14 +117,16 @@ def generate_live_stream(camera):
 
         
 
-        if frame_count % 5 == 0:
+        if frame_count == 1 or frame_count % 10 == 0:
             detections = detector.detect_frame(frame)
 
             tracked_objects = tracker.update(detections)
+
+            
         
         
 
-        if frame_count % 10 == 0:
+        if frame_count % 20 == 0:
             log_detection_frame(
                 camera,
                 tracked_objects,
@@ -187,6 +220,25 @@ def generate_live_stream(camera):
                     status="New",
                     actor_class=actor_class,
                     bbox_trigger=json.dumps(alert["bbox"]),
+                )
+
+                async_to_sync(channel_layer.group_send)(
+                    "alerts",
+                    {
+                        "type": "alert_message",
+                        "data": {
+                            "event": "NEW_ALERT",
+                            "data": {
+                                "id": str(db_alert.id),
+                                "camera_name": db_alert.camera_name,
+                                "alert_type": db_alert.alert_type,
+                                "status": db_alert.status,
+                                "actor_class": db_alert.actor_class,
+                                "confidence": db_alert.confidence_at_trigger,
+                                "timestamp": current_time,
+                            },
+                        },
+                    },
                 )
 
                 capture_alert_screenshot(
